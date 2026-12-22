@@ -73,3 +73,6 @@ bin/
 obj/
 .venv/
 venv/
+**/.autojj-*.bak
+**/.autojj-*.tmp
+**/.autojj-*.failed
