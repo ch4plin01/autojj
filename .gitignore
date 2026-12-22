@@ -1,0 +1,75 @@
+# dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# build outputs
+.next/
+out/
+dist/
+build/
+
+# turbo
+.turbo/
+
+# env files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# .NET
+apps/api/**/bin/
+apps/api/**/obj/
+apps/api/**/*.user
+*.suo
+*.userprefs
+.vs/
+
+# Python
+apps/worker/__pycache__/
+apps/worker/**/__pycache__/
+apps/worker/*.pyc
+apps/worker/**/*.pyc
+apps/worker/.venv/
+apps/worker/venv/
+apps/worker/*.egg-info/
+apps/worker/.pytest_cache/
+
+# render temp
+/tmp/renders/
+
+# logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+*.swp
+*.swo
+.vscode/settings.json
+
+# Rust build outputs
+**/target/
+
+# Ignore all environment files except safe templates
+.env*
+!.env.example
+!.env.*.example
+
+# TypeScript incremental build cache
+*.tsbuildinfo
+
+# AutoJJ generated files and local secrets
+coverage/
+bin/
+obj/
+.venv/
+venv/

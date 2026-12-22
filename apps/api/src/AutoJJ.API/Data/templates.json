@@ -1,0 +1,182 @@
+[
+  {
+    "id": "sigma",
+    "name": "Sigma",
+    "style": "sigma",
+    "description": "Dark, brooding, high-contrast cinematic edit. Perfect for motivational and flexing content.",
+    "previewUrl": "/templates/sigma-preview.mp4",
+    "tags": ["dark", "cinematic", "motivational", "sigma", "flex"],
+    "config": {
+      "defaultTransition": "flash",
+      "transitionDuration": 0.06,
+      "clipDurationMode": "beat",
+      "defaultEffects": [
+        { "type": "vignette", "params": { "strength": 0.6 } },
+        { "type": "contrast_boost", "params": { "amount": 1.3 } },
+        { "type": "desaturate", "params": { "amount": 0.3 } }
+      ],
+      "colorGrade": {
+        "contrast": 1.35,
+        "saturation": 0.7,
+        "brightness": -0.05,
+        "shadows": -0.1,
+        "highlights": -0.05,
+        "temperature": -200,
+        "tint": 0
+      },
+      "cameraMotion": { "type": "zoom_in", "intensity": 0.3 }
+    }
+  },
+  {
+    "id": "phonk",
+    "name": "Phonk",
+    "style": "phonk",
+    "description": "Fast-paced, bass-heavy cuts with red/pink tones. Built for phonk and drift edits.",
+    "previewUrl": "/templates/phonk-preview.mp4",
+    "tags": ["phonk", "drift", "bass", "fast", "red"],
+    "config": {
+      "defaultTransition": "rgb_split",
+      "transitionDuration": 0.05,
+      "clipDurationMode": "half_beat",
+      "defaultEffects": [
+        { "type": "chromatic_aberration", "params": { "strength": 0.8 } },
+        { "type": "vignette", "params": { "strength": 0.5 } },
+        { "type": "film_grain", "params": { "strength": 0.4 } }
+      ],
+      "colorGrade": {
+        "contrast": 1.2,
+        "saturation": 1.4,
+        "brightness": -0.1,
+        "shadows": 0.1,
+        "highlights": -0.1,
+        "temperature": 200,
+        "tint": 20
+      },
+      "velocityPattern": {
+        "type": "bass_drop_slowmo",
+        "zones": [
+          { "triggerEvent": "bass_drop", "speedBefore": 1.0, "speedAfter": 0.3, "rampDuration": 0.2 },
+          { "triggerEvent": "beat", "speedBefore": 0.3, "speedAfter": 1.0, "rampDuration": 0.1 }
+        ]
+      },
+      "cameraMotion": { "type": "punch_zoom", "intensity": 0.5 }
+    }
+  },
+  {
+    "id": "anime",
+    "name": "Anime",
+    "style": "anime",
+    "description": "Vibrant, saturated cuts inspired by AMV editors. Ideal for anime clips and fanedits.",
+    "previewUrl": "/templates/anime-preview.mp4",
+    "tags": ["anime", "amv", "vibrant", "japan", "fanEdit"],
+    "config": {
+      "defaultTransition": "anime_impact",
+      "transitionDuration": 0.08,
+      "clipDurationMode": "beat",
+      "defaultEffects": [
+        { "type": "glow", "params": { "strength": 0.5, "radius": 10 } },
+        { "type": "contrast_boost", "params": { "amount": 1.1 } },
+        { "type": "neon", "params": { "strength": 0.4 } }
+      ],
+      "colorGrade": {
+        "contrast": 1.1,
+        "saturation": 1.6,
+        "brightness": 0.05,
+        "shadows": 0,
+        "highlights": 0.05,
+        "temperature": 100,
+        "tint": -10
+      },
+      "cameraMotion": { "type": "handheld", "intensity": 0.2 }
+    }
+  },
+  {
+    "id": "cinematic",
+    "name": "Cinematic",
+    "style": "cinematic",
+    "description": "Smooth, slow-paced edits with film-grain and cinematic letterbox feel.",
+    "previewUrl": "/templates/cinematic-preview.mp4",
+    "tags": ["cinematic", "film", "smooth", "slow", "luxury"],
+    "config": {
+      "defaultTransition": "blur",
+      "transitionDuration": 0.25,
+      "clipDurationMode": "double_beat",
+      "defaultEffects": [
+        { "type": "film_grain", "params": { "strength": 0.35 } },
+        { "type": "vignette", "params": { "strength": 0.4 } },
+        { "type": "color_grade", "params": { "lut": "teal_orange" } }
+      ],
+      "colorGrade": {
+        "contrast": 1.15,
+        "saturation": 0.85,
+        "brightness": -0.02,
+        "shadows": 0.05,
+        "highlights": -0.08,
+        "temperature": -100,
+        "tint": 5
+      },
+      "cameraMotion": { "type": "pan_left", "intensity": 0.2 }
+    }
+  },
+  {
+    "id": "velocity",
+    "name": "Velocity",
+    "style": "velocity",
+    "description": "Speed ramps and slow-motion cuts synced to bass drops. The JJ edit signature style.",
+    "previewUrl": "/templates/velocity-preview.mp4",
+    "tags": ["velocity", "speedramp", "slowmo", "jj", "bassDrop"],
+    "config": {
+      "defaultTransition": "zoom",
+      "transitionDuration": 0.1,
+      "clipDurationMode": "beat",
+      "defaultEffects": [
+        { "type": "chromatic_aberration", "params": { "strength": 0.6 } },
+        { "type": "contrast_boost", "params": { "amount": 1.2 } }
+      ],
+      "colorGrade": {
+        "contrast": 1.2,
+        "saturation": 1.1,
+        "brightness": 0,
+        "shadows": -0.05,
+        "highlights": 0,
+        "temperature": 0,
+        "tint": 0
+      },
+      "velocityPattern": {
+        "type": "speed_ramp",
+        "zones": [
+          { "triggerEvent": "bass_drop", "speedBefore": 1.0, "speedAfter": 0.2, "rampDuration": 0.3 },
+          { "triggerEvent": "chorus", "speedBefore": 0.2, "speedAfter": 2.0, "rampDuration": 0.15 }
+        ]
+      },
+      "cameraMotion": { "type": "zoom_in", "intensity": 0.4 }
+    }
+  },
+  {
+    "id": "tiktok_hype",
+    "name": "TikTok Hype",
+    "style": "tiktok_hype",
+    "description": "High-energy, fast cuts with flash transitions. Made to maximise retention on For You Page.",
+    "previewUrl": "/templates/tiktok-hype-preview.mp4",
+    "tags": ["tiktok", "hype", "fyp", "viral", "fast"],
+    "config": {
+      "defaultTransition": "flash",
+      "transitionDuration": 0.04,
+      "clipDurationMode": "half_beat",
+      "defaultEffects": [
+        { "type": "contrast_boost", "params": { "amount": 1.15 } },
+        { "type": "glow", "params": { "strength": 0.3, "radius": 5 } }
+      ],
+      "colorGrade": {
+        "contrast": 1.15,
+        "saturation": 1.3,
+        "brightness": 0.05,
+        "shadows": 0,
+        "highlights": 0.05,
+        "temperature": 150,
+        "tint": 0
+      },
+      "cameraMotion": { "type": "punch_zoom", "intensity": 0.35 }
+    }
+  }
+]

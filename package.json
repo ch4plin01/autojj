@@ -1,0 +1,31 @@
+{
+  "name": "autojj",
+  "private": true,
+  "version": "0.1.0",
+  "description": "AI Viral Short Video Generator Platform",
+  "workspaces": [
+    "apps/web",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "dev:rust": "cargo run --manifest-path apps/rust-api/Cargo.toml",
+    "build:rust": "cargo build --release --manifest-path apps/rust-api/Cargo.toml",
+    "test:rust": "cargo test --manifest-path apps/rust-api/Cargo.toml",
+    "clean": "turbo run clean && rm -rf node_modules"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0",
+    "prettier": "^3.3.3",
+    "prettier-plugin-tailwindcss": "^0.6.9"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@9.15.0"
+}
