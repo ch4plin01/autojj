@@ -14,6 +14,7 @@ export type EditorStep = "media" | "analyzing" | "template" | "editing" | "done"
 
 export interface LocalAudio {
   id: string;
+  remoteMediaId?: string;
   name: string;
   objectUrl: string;
   duration: number;
@@ -26,6 +27,7 @@ export interface LocalAudio {
 
 export interface LocalClip {
   id: string;
+  remoteMediaId?: string;
   name: string;
   objectUrl: string;
   type: "video" | "image";
@@ -92,6 +94,7 @@ export interface EditorState {
   // ── Local media actions ───────────────────────────────────────────────────
   setEditorStep: (step: EditorStep) => void;
   setLocalAudio: (audio: LocalAudio | null) => void;
+  setLocalClips: (clips: LocalClip[]) => void;
   addLocalClip: (clip: LocalClip) => void;
   removeLocalClip: (id: string) => void;
   replaceLocalClip: (id: string, clip: LocalClip) => void;
@@ -219,6 +222,7 @@ export const useEditorStore = create<EditorState>()(
         // ── Local media ────────────────────────────────────────────────────────
         setEditorStep: (editorStep) => set({ editorStep }),
         setLocalAudio: (localAudio) => set({ localAudio }),
+        setLocalClips: (localClips) => set({ localClips }),
         addLocalClip: (clip) => set((s) => ({ localClips: [...s.localClips, clip] })),
         removeLocalClip: (id) =>
           set((s) => ({ localClips: s.localClips.filter((c) => c.id !== id) })),

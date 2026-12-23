@@ -80,7 +80,7 @@ export function ExportModal({ projectId, isOpen, onClose, localAudio, localClips
     cancelledRef.current = false;
     setStage("rendering");
     setProgress(5);
-    setStatusLabel("Uploading media to Rust render server…");
+    setStatusLabel("Checking project media…");
 
     try {
       // Save active template if selected
@@ -88,11 +88,17 @@ export function ExportModal({ projectId, isOpen, onClose, localAudio, localClips
         await projectsApi.update(projectId, { templateId: activeTemplate.id }).catch(() => {});
       }
 
-      // Upload visual clips
-      const totalUploads = localClips.length + (localAudio ? 1 : 0);
+      // Upload only clips/audio that have not yet been uploaded to the backend
+      const pendingClips = localClips.filter((clip) => !clip.remoteMediaId);
+      const needsAudioUpload = Boolean(localAudio && !localAudio.remoteMediaId);
+      const totalUploads = pendingClips.length + (needsAudioUpload ? 1 : 0);
       let uploaded = 0;
 
-      for (const clip of localClips) {
+      if (totalUploads > 0) {
+        setStatusLabel("Uploading media to Rust render server…");
+      }
+
+      for (const clip of pendingClips) {
         if (cancelledRef.current) return;
         const file = await resolveFile(
           clip.id,
@@ -105,14 +111,18 @@ export function ExportModal({ projectId, isOpen, onClose, localAudio, localClips
         setProgress(5 + Math.round((uploaded / totalUploads) * 20));
       }
 
-      // Upload audio if present
-      if (localAudio && !cancelledRef.current) {
+      // Upload audio if present and not yet persisted
+      if (localAudio && needsAudioUpload && !cancelledRef.current) {
         const audioFile = localAudio.file
           ? localAudio.file
           : await resolveFile(localAudio.id, localAudio.name, localAudio.objectUrl, "audio/mpeg");
         await projectsApi.uploadMedia(projectId, audioFile, "audio");
         uploaded += 1;
         setProgress(5 + Math.round((uploaded / totalUploads) * 20));
+      }
+
+      if (totalUploads === 0) {
+        setProgress(25);
       }
 
       if (cancelledRef.current) return;

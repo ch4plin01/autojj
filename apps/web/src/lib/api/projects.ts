@@ -37,7 +37,23 @@ export const projectsApi = {
     }
   },
 
-  uploadMedia: async (projectId: string, file: File, mediaType?: "video" | "audio" | "image") => {
+  listMedia: (projectId: string) =>
+    get<MediaFile[]>(`/api/projects/${projectId}/media`),
+
+  fetchMediaBlobUrl: async (mediaId: string): Promise<string> => {
+    const response = await apiClient.get<Blob>(`/api/media/${mediaId}/file`, {
+      responseType: "blob",
+      timeout: 120_000,
+    });
+    return URL.createObjectURL(response.data);
+  },
+
+  uploadMedia: async (
+    projectId: string,
+    file: File,
+    mediaType?: "video" | "audio" | "image",
+    onUploadProgress?: (percent: number) => void,
+  ) => {
     const form = new FormData();
     form.append("file", file, file.name);
     if (mediaType) form.append("mediaType", mediaType);
@@ -45,7 +61,16 @@ export const projectsApi = {
     const { data } = await apiClient.post<{ success: boolean; data: MediaFile }>(
       `/api/projects/${projectId}/media/upload`,
       form,
-      { timeout: 120_000 },
+      {
+        timeout: 300_000,
+        onUploadProgress: onUploadProgress
+          ? (event) => {
+              if (event.total && event.total > 0) {
+                onUploadProgress(Math.round((event.loaded / event.total) * 100));
+              }
+            }
+          : undefined,
+      },
     );
     return data.data;
   },

@@ -76,7 +76,8 @@ pub fn build_router(state: AppState) -> Router {
         .allow_credentials(true);
 
     Router::new()
-        // Health
+        // Root & Health
+        .route("/", get(routes::health::root_handler))
         .route("/health", get(routes::health::health_handler))
         .route("/api/health", get(routes::health::health_handler))
         // Auth

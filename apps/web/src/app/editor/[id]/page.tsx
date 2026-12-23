@@ -53,14 +53,21 @@ export default function EditorPage() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("upload");
   const [isPlaying, setIsPlaying] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [trimModal, setTrimModal] = useState<{ url: string; name: string; entry: Awaited<ReturnType<typeof createLocalEntry>> } | null>(null);
+  const [isUploadingAudio, setIsUploadingAudio] = useState(false);
+  const [isUploadingClips, setIsUploadingClips] = useState(false);
+  const [trimModal, setTrimModal] = useState<{
+    url: string;
+    name: string;
+    entry: Awaited<ReturnType<typeof createLocalEntry>>;
+    remoteMediaId?: string;
+  } | null>(null);
   const playerRef = useRef<HTMLDivElement>(null);
 
   const {
     beatAnalysis, zoomLevel: zoom, setZoomLevel: setZoom, snapToBeats,
     toggleSnapToBeats: toggleSnap,
     editorStep, localAudio, localClips, setBeatAnalysis,
-    setEditorStep, setLocalAudio, addLocalClip, removeLocalClip,
+    setEditorStep, setLocalAudio, setLocalClips, addLocalClip, removeLocalClip,
     replaceLocalClip, activeTemplate, setExportedVideoUrl,
   } = useEditorStore();
 
@@ -97,64 +104,181 @@ export default function EditorPage() {
     queryFn: () => projectsApi.listTemplates(),
   });
 
-  // Reset step when projectId changes (new project opened)
+  // Reset editor media when projectId changes and hydrate persisted media from Rust API
   useEffect(() => {
+    let active = true;
     setEditorStep("media");
     setLocalAudio(null);
+    setLocalClips([]);
+
+    if (!projectId) return;
+    projectsApi
+      .listMedia(projectId)
+      .then(async (items) => {
+        if (!active || !Array.isArray(items) || items.length === 0) return;
+
+        const hydratedClips: LocalClip[] = [];
+        let hydratedAudio: LocalAudio | null = null;
+
+        for (const item of items) {
+          let objectUrl = "";
+          try {
+            objectUrl = await projectsApi.fetchMediaBlobUrl(item.id);
+          } catch {
+            objectUrl = "";
+          }
+          if (!active) return;
+
+          if (item.type === "audio" && !hydratedAudio) {
+            hydratedAudio = {
+              id: item.id,
+              remoteMediaId: item.id,
+              name: item.fileName,
+              objectUrl,
+              duration: item.durationSeconds ?? 0,
+            };
+          } else if (item.type === "video" || item.type === "image") {
+            hydratedClips.push({
+              id: item.id,
+              remoteMediaId: item.id,
+              name: item.fileName,
+              objectUrl,
+              type: item.type === "image" ? "image" : "video",
+              duration: item.durationSeconds ?? undefined,
+              thumbnailUrl: item.type === "image" && objectUrl ? objectUrl : undefined,
+            });
+          }
+        }
+
+        if (!active) return;
+        if (hydratedAudio) setLocalAudio(hydratedAudio);
+        if (hydratedClips.length > 0) setLocalClips(hydratedClips);
+      })
+      .catch(() => {
+        // Ignore hydration errors on initial load (e.g. unauthenticated / 404 handled by project query)
+      });
+
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  // ── File drop handlers ──────────────────────────────────────────────────
+  // Hydrate persisted beat analysis when project loads
+  useEffect(() => {
+    if (project?.beatAnalysis) {
+      setBeatAnalysis(project.beatAnalysis);
+    }
+  }, [project?.beatAnalysis, setBeatAnalysis]);
+
+  // ── File drop handlers (persist immediately to Rust API) ────────────────
   const handleAudioDrop = useCallback(async (files: File[]) => {
     const file = files[0];
     if (!file) return;
-    const entry = await createLocalEntry(file);
-    // Open trim modal so user can select which section to use
-    setTrimModal({ url: entry.objectUrl, name: entry.name, entry });
-  }, [setLocalAudio]);
+    setIsUploadingAudio(true);
+    try {
+      const entry = await createLocalEntry(file);
+      const uploaded = await projectsApi.uploadMedia(projectId, file, "audio");
+      const duration = entry.duration ?? uploaded.durationSeconds ?? 0;
+      const entryWithDur = { ...entry, duration };
+      setTrimModal({
+        url: entry.objectUrl,
+        name: entry.name,
+        entry: entryWithDur,
+        remoteMediaId: uploaded.id,
+      });
+      toast.success("Audio uploaded!");
+    } catch (err) {
+      const message =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data
+          ?.message ??
+        (err instanceof Error ? err.message : "Audio upload failed.");
+      toast.error(message);
+    } finally {
+      setIsUploadingAudio(false);
+    }
+  }, [projectId]);
 
   const handleClipsDrop = useCallback(async (files: File[]) => {
-    for (const file of files) {
-      const entry = await createLocalEntry(file);
-      addLocalClip({
-        id: entry.id,
-        name: entry.name,
-        objectUrl: entry.objectUrl,
-        type: entry.type === "image" ? "image" : "video",
-        duration: entry.duration,
-        thumbnailUrl: entry.thumbnailUrl,
-      });
+    if (files.length === 0) return;
+    setIsUploadingClips(true);
+    let successCount = 0;
+    try {
+      for (const file of files) {
+        const entry = await createLocalEntry(file);
+        const mediaType = entry.type === "image" ? "image" : "video";
+        const uploaded = await projectsApi.uploadMedia(projectId, file, mediaType);
+        addLocalClip({
+          id: entry.id,
+          remoteMediaId: uploaded.id,
+          name: entry.name,
+          objectUrl: entry.objectUrl,
+          type: mediaType,
+          duration: entry.duration ?? uploaded.durationSeconds ?? undefined,
+          thumbnailUrl: entry.thumbnailUrl,
+        });
+        successCount += 1;
+      }
+      if (successCount > 0) {
+        toast.success(`Uploaded ${successCount} clip${successCount > 1 ? "s" : ""}`);
+      }
+    } catch (err) {
+      const message =
+        (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data
+          ?.message ??
+        (err instanceof Error ? err.message : "Clip upload failed.");
+      toast.error(message);
+    } finally {
+      setIsUploadingClips(false);
     }
-    toast.success(`✅ ${files.length} clip${files.length > 1 ? "s" : ""} added`);
-  }, [addLocalClip]);
+  }, [projectId, addLocalClip]);
 
-  // ── Beat Analysis ────────────────────────────────────────────────────────
+  // ── Beat Analysis (Rust DSP first, browser Web Audio fallback) ───────────
   const runAnalysis = useCallback(async () => {
     if (!localAudio) return;
     setEditorStep("analyzing");
     try {
-      const result = await analyzeBeat(
-        localAudio.file ? localAudio.file : await fetch(localAudio.objectUrl).then(r => r.blob()).then(b => new File([b], localAudio.name, { type: "audio/mpeg" })),
-        { trimStart: localAudio.trimStart, trimEnd: localAudio.trimEnd },
-      );
-      const analysis = {
-        bpm: result.bpm,
-        beats: result.beats,
-        chorus: result.chorus,
-        bassDrops: result.bassDrops,
-        intensity: [],
-        genre: result.genre,
-        durationSeconds: result.durationSeconds,
-      };
+      const cached = getLocalFile(localAudio.id);
+      const audioFile =
+        localAudio.file ??
+        cached?.file ??
+        (localAudio.objectUrl
+          ? await fetch(localAudio.objectUrl)
+              .then((r) => r.blob())
+              .then((b) => new File([b], localAudio.name, { type: b.type || "audio/wav" }))
+          : null);
+
+      if (!audioFile) {
+        throw new Error("Audio file unavailable for analysis");
+      }
+
+      let analysis: BeatAnalysis;
+      try {
+        analysis = await projectsApi.analyzeBeat(projectId, audioFile);
+      } catch {
+        const result = await analyzeBeat(audioFile, {
+          trimStart: localAudio.trimStart,
+          trimEnd: localAudio.trimEnd,
+        });
+        analysis = {
+          bpm: result.bpm,
+          beats: result.beats,
+          chorus: result.chorus,
+          bassDrops: result.bassDrops,
+          intensity: [],
+          genre: result.genre,
+          durationSeconds: result.durationSeconds,
+        };
+      }
+
       setBeatAnalysis(analysis);
-      // Store BPM/genre on local audio record
-      setLocalAudio({ ...localAudio, bpm: result.bpm, genre: result.genre });
+      setLocalAudio({ ...localAudio, bpm: analysis.bpm, genre: analysis.genre });
       setEditorStep("template");
     } catch {
       toast.error("Beat analysis failed — using default BPM");
       setEditorStep("template");
     }
-  }, [localAudio, setEditorStep, setBeatAnalysis, setLocalAudio]);
+  }, [projectId, localAudio, setEditorStep, setBeatAnalysis, setLocalAudio]);
 
   if (isLoading) {
     return (
@@ -254,6 +378,8 @@ export default function EditorPage() {
               <MediaSetupStep
                 localAudio={localAudio}
                 localClips={localClips}
+                isUploadingAudio={isUploadingAudio}
+                isUploadingClips={isUploadingClips}
                 onAudioDrop={handleAudioDrop}
                 onClipsDrop={handleClipsDrop}
                 onRemoveClip={removeLocalClip}
@@ -271,7 +397,12 @@ export default function EditorPage() {
                     sizeMb: 0,
                     thumbnailUrl: undefined,
                   };
-                  setTrimModal({ url: localAudio.objectUrl, name: localAudio.name, entry });
+                  setTrimModal({
+                    url: localAudio.objectUrl,
+                    name: localAudio.name,
+                    entry,
+                    remoteMediaId: localAudio.remoteMediaId,
+                  });
                 }}
                 onNext={localAudio ? runAnalysis : undefined}
               />
@@ -322,6 +453,7 @@ export default function EditorPage() {
             )}
             {sidebarTab === "media" && (
               <MediaLibraryTab
+                projectId={projectId}
                 localAudio={localAudio}
                 localClips={localClips}
                 onRemoveClip={removeLocalClip}
@@ -420,12 +552,14 @@ export default function EditorPage() {
         onClose={() => setTrimModal(null)}
         onConfirm={(trimStart, trimEnd) => {
           if (!trimModal) return;
-          const { entry } = trimModal;
+          const { entry, remoteMediaId } = trimModal;
           setLocalAudio({
             id: entry.id,
+            remoteMediaId,
             name: entry.name,
             objectUrl: entry.objectUrl,
             duration: entry.duration ?? 0,
+            file: entry.file,
             trimStart,
             trimEnd,
           });
@@ -441,7 +575,6 @@ export default function EditorPage() {
         localClips={localClips}
         onExportDone={(url) => {
           setExportedVideoUrl(url);
-          setIsExportOpen(false);
         }}
       />
     </div>
@@ -452,10 +585,21 @@ export default function EditorPage() {
 // Step 1 — Media Setup
 // ══════════════════════════════════════════════════════════════════════════════
 function MediaSetupStep({
-  localAudio, localClips, onAudioDrop, onClipsDrop, onRemoveClip, onReplaceAudio, onTrimAudio, onNext,
+  localAudio,
+  localClips,
+  isUploadingAudio,
+  isUploadingClips,
+  onAudioDrop,
+  onClipsDrop,
+  onRemoveClip,
+  onReplaceAudio,
+  onTrimAudio,
+  onNext,
 }: {
   localAudio: LocalAudio | null;
   localClips: LocalClip[];
+  isUploadingAudio: boolean;
+  isUploadingClips: boolean;
   onAudioDrop: (files: File[]) => void;
   onClipsDrop: (files: File[]) => void;
   onRemoveClip: (id: string) => void;
@@ -535,9 +679,18 @@ function MediaSetupStep({
               )}
             >
               <input {...audioDropzone.getInputProps()} />
-              <Music className="mx-auto mb-3 h-8 w-8 text-white/20" />
-              <p className="text-sm font-medium text-white/50">Drop audio here</p>
-              <p className="mt-1 text-xs text-white/25">MP3, WAV, AAC, FLAC</p>
+              {isUploadingAudio ? (
+                <>
+                  <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-purple-400" />
+                  <p className="text-sm font-medium text-purple-300">Uploading audio…</p>
+                </>
+              ) : (
+                <>
+                  <Music className="mx-auto mb-3 h-8 w-8 text-white/20" />
+                  <p className="text-sm font-medium text-white/50">Drop audio here</p>
+                  <p className="mt-1 text-xs text-white/25">MP3, WAV, AAC, FLAC</p>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -559,7 +712,12 @@ function MediaSetupStep({
             )}
           >
             <input {...clipsDropzone.getInputProps()} />
-            {localClips.length === 0 ? (
+            {isUploadingClips && localClips.length === 0 ? (
+              <div className="py-4 text-center">
+                <Loader2 className="mx-auto mb-3 h-8 w-8 animate-spin text-pink-400" />
+                <p className="text-sm font-medium text-pink-300">Uploading clips…</p>
+              </div>
+            ) : localClips.length === 0 ? (
               <div className="py-4 text-center">
                 <Film className="mx-auto mb-3 h-8 w-8 text-white/20" />
                 <p className="text-sm font-medium text-white/50">Drop clips here</p>
@@ -1052,8 +1210,9 @@ function UploadSidebarTab({
 }
 
 function MediaLibraryTab({
-  localAudio, localClips, onRemoveClip, onReplaceClip,
+  projectId, localAudio, localClips, onRemoveClip, onReplaceClip,
 }: {
+  projectId: string;
   localAudio: LocalAudio | null;
   localClips: LocalClip[];
   onRemoveClip: (id: string) => void;
@@ -1068,12 +1227,26 @@ function MediaLibraryTab({
     input.onchange = async () => {
       const file = input.files?.[0];
       if (!file) return;
-      const { createLocalEntry: cle } = await import("@/lib/local-files");
-      const entry = await cle(file);
-      onReplaceClip(id, { id: entry.id, name: entry.name, objectUrl: entry.objectUrl, type: entry.type === "image" ? "image" : "video", duration: entry.duration, thumbnailUrl: entry.thumbnailUrl });
+      try {
+        const entry = await createLocalEntry(file);
+        const mediaType = entry.type === "image" ? "image" : "video";
+        const uploaded = await projectsApi.uploadMedia(projectId, file, mediaType);
+        onReplaceClip(id, {
+          id: entry.id,
+          remoteMediaId: uploaded.id,
+          name: entry.name,
+          objectUrl: entry.objectUrl,
+          type: mediaType,
+          duration: entry.duration ?? uploaded.durationSeconds ?? undefined,
+          thumbnailUrl: entry.thumbnailUrl,
+        });
+        toast.success("Clip replaced and uploaded");
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Clip replacement failed.");
+      }
     };
     input.click();
-  }, [onReplaceClip]);
+  }, [projectId, onReplaceClip]);
 
   const handleAddMore = useCallback(async () => {
     const input = document.createElement("input");
@@ -1082,15 +1255,29 @@ function MediaLibraryTab({
     input.multiple = true;
     input.onchange = async () => {
       const files = Array.from(input.files ?? []);
-      for (const file of files) {
-        const { createLocalEntry: cle } = await import("@/lib/local-files");
-        const entry = await cle(file);
-        addLocalClip({ id: entry.id, name: entry.name, objectUrl: entry.objectUrl, type: entry.type === "image" ? "image" : "video", duration: entry.duration, thumbnailUrl: entry.thumbnailUrl });
+      if (files.length === 0) return;
+      try {
+        for (const file of files) {
+          const entry = await createLocalEntry(file);
+          const mediaType = entry.type === "image" ? "image" : "video";
+          const uploaded = await projectsApi.uploadMedia(projectId, file, mediaType);
+          addLocalClip({
+            id: entry.id,
+            remoteMediaId: uploaded.id,
+            name: entry.name,
+            objectUrl: entry.objectUrl,
+            type: mediaType,
+            duration: entry.duration ?? uploaded.durationSeconds ?? undefined,
+            thumbnailUrl: entry.thumbnailUrl,
+          });
+        }
+        toast.success(`Uploaded ${files.length} clip${files.length > 1 ? "s" : ""}`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Clip upload failed.");
       }
-      if (files.length > 0) toast.success(`✅ ${files.length} clip${files.length > 1 ? "s" : ""} added`);
     };
     input.click();
-  }, [addLocalClip]);
+  }, [projectId, addLocalClip]);
 
   return (
     <div className="p-3">

@@ -999,3 +999,211 @@ async fn security_config_path_traversal_and_refresh_rotation() {
     .await;
     assert_eq!(ref2_st, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn root_endpoint_and_octet_stream_media_upload() {
+    let (app, tmp) = make_app().await;
+
+    // Root endpoint returns 200 JSON (not 404)
+    let (root_st, root_body) = send_json(&app, "GET", "/", None, None).await;
+    assert_eq!(root_st, StatusCode::OK, "root: {root_body}");
+    assert_eq!(root_body["success"], true);
+    assert_eq!(root_body["data"]["service"], "autojj-rust-api");
+
+    // Generate real clip & audio
+    let clip_path = tmp.path().join("mime_clip.mp4");
+    let audio_path = tmp.path().join("mime_audio.wav");
+    assert!(Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=0.6:size=320x240:rate=30",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+        ])
+        .arg(&clip_path)
+        .status()
+        .await
+        .unwrap()
+        .success());
+    assert!(Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.6",
+            "-ar",
+            "22050",
+            "-ac",
+            "1",
+        ])
+        .arg(&audio_path)
+        .status()
+        .await
+        .unwrap()
+        .success());
+
+    let (_, reg_a) = send_json(
+        &app,
+        "POST",
+        "/api/auth/register",
+        None,
+        Some(json!({ "name": "Mime A", "email": "mime-a@example.com", "password": "password123" })),
+    )
+    .await;
+    let token_a = reg_a["data"]["tokens"]["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, reg_b) = send_json(
+        &app,
+        "POST",
+        "/api/auth/register",
+        None,
+        Some(json!({ "name": "Mime B", "email": "mime-b@example.com", "password": "password123" })),
+    )
+    .await;
+    let token_b = reg_b["data"]["tokens"]["accessToken"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (_, proj) = send_json(
+        &app,
+        "POST",
+        "/api/projects",
+        Some(&token_a),
+        Some(json!({ "title": "MIME Fallback Test" })),
+    )
+    .await;
+    let project_id = proj["data"]["id"].as_str().unwrap().to_string();
+
+    // Upload video with generic application/octet-stream MIME type
+    let clip_bytes = tokio::fs::read(&clip_path).await.unwrap();
+    let vb = "----MimeBoundaryVid";
+    let vresp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/projects/{project_id}/media/upload"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={vb}"),
+                )
+                .body(Body::from(multipart_body(
+                    vb,
+                    "file",
+                    "mime_clip.mp4",
+                    "application/octet-stream",
+                    &clip_bytes,
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(vresp.status(), StatusCode::CREATED);
+    let vjson: Value =
+        serde_json::from_slice(&vresp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(vjson["data"]["type"], "video");
+    assert_eq!(vjson["data"]["mimeType"], "video/mp4");
+    assert_eq!(vjson["data"]["fileSize"], clip_bytes.len() as i64);
+    assert!(vjson["data"]["durationSeconds"].as_f64().unwrap_or(0.0) > 0.0);
+    let vid_id = vjson["data"]["id"].as_str().unwrap().to_string();
+
+    // Upload audio with generic application/octet-stream MIME type
+    let audio_bytes = tokio::fs::read(&audio_path).await.unwrap();
+    let ab = "----MimeBoundaryAud";
+    let aresp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/api/projects/{project_id}/media/upload"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={ab}"),
+                )
+                .body(Body::from(multipart_body(
+                    ab,
+                    "file",
+                    "mime_audio.wav",
+                    "application/octet-stream",
+                    &audio_bytes,
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(aresp.status(), StatusCode::CREATED);
+    let ajson: Value =
+        serde_json::from_slice(&aresp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(ajson["data"]["type"], "audio");
+    assert_eq!(ajson["data"]["mimeType"], "audio/wav");
+    assert_eq!(ajson["data"]["fileSize"], audio_bytes.len() as i64);
+    assert!(ajson["data"]["durationSeconds"].as_f64().unwrap_or(0.0) > 0.0);
+
+    // List media returns both persisted items
+    let (list_st, list_body) = send_json(
+        &app,
+        "GET",
+        &format!("/api/projects/{project_id}/media"),
+        Some(&token_a),
+        None,
+    )
+    .await;
+    assert_eq!(list_st, StatusCode::OK);
+    assert_eq!(list_body["data"].as_array().unwrap().len(), 2);
+
+    // Owner retrieval returns 200 with inferred Content-Type
+    let dl_a = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(format!("/api/media/{vid_id}/file"))
+                .header(header::AUTHORIZATION, format!("Bearer {token_a}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dl_a.status(), StatusCode::OK);
+    assert_eq!(
+        dl_a.headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("video/mp4")
+    );
+
+    // Unauth 401, other user 404
+    let (unauth_st, _) = send_json(
+        &app,
+        "GET",
+        &format!("/api/media/{vid_id}/file"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(unauth_st, StatusCode::UNAUTHORIZED);
+    let (other_st, _) = send_json(
+        &app,
+        "GET",
+        &format!("/api/media/{vid_id}/file"),
+        Some(&token_b),
+        None,
+    )
+    .await;
+    assert_eq!(other_st, StatusCode::NOT_FOUND);
+}

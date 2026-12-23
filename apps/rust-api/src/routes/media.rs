@@ -25,15 +25,54 @@ pub struct UploadUrlRequest {
     pub media_type: String,
 }
 
-fn normalize_media_type(raw: &str, mime: &str) -> String {
+fn infer_mime_from_ext(file_name: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(file_name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "mp4" | "m4v" => Some("video/mp4"),
+        "mov" => Some("video/quicktime"),
+        "webm" => Some("video/webm"),
+        "avi" => Some("video/x-msvideo"),
+        "mkv" => Some("video/x-matroska"),
+        "mp3" => Some("audio/mpeg"),
+        "wav" => Some("audio/wav"),
+        "aac" => Some("audio/aac"),
+        "flac" => Some("audio/flac"),
+        "m4a" => Some("audio/mp4"),
+        "ogg" | "opus" => Some("audio/ogg"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "png" => Some("image/png"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn normalize_mime_type(raw_mime: &str, file_name: &str) -> String {
+    let trimmed = raw_mime.trim().to_ascii_lowercase();
+    if trimmed.is_empty() || trimmed == "application/octet-stream" {
+        if let Some(inferred) = infer_mime_from_ext(file_name) {
+            return inferred.to_string();
+        }
+    }
+    if trimmed.is_empty() {
+        "application/octet-stream".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn normalize_media_type(raw: &str, mime: &str, file_name: &str) -> String {
     let lower = raw.trim().to_ascii_lowercase();
     if matches!(lower.as_str(), "audio" | "video" | "image") {
         return lower;
     }
-    let m = mime.to_ascii_lowercase();
-    if m.starts_with("audio/") {
+    let effective_mime = normalize_mime_type(mime, file_name);
+    if effective_mime.starts_with("audio/") {
         "audio".to_string()
-    } else if m.starts_with("image/") {
+    } else if effective_mime.starts_with("image/") {
         "image".to_string()
     } else {
         "video".to_string()
@@ -76,7 +115,8 @@ pub async fn request_upload_url(
 
     let media_id = Uuid::new_v4();
     let storage_key = StorageService::media_storage_key(project_id, media_id, &req.file_name);
-    let media_type = normalize_media_type(&req.media_type, &req.mime_type);
+    let mime_type = normalize_mime_type(&req.mime_type, &req.file_name);
+    let media_type = normalize_media_type(&req.media_type, &mime_type, &req.file_name);
 
     let (upload_url, public_url, mode) = match state.storage.presign_put_url(&storage_key, 3600) {
         Some(presigned) => {
@@ -99,7 +139,7 @@ pub async fn request_upload_url(
         media_type,
         file_name: req.file_name,
         file_size: req.file_size,
-        mime_type: req.mime_type,
+        mime_type,
         storage_key: storage_key.clone(),
         public_url,
         duration_seconds: None,
@@ -226,7 +266,8 @@ pub async fn multipart_upload(
 
     let media_id = Uuid::new_v4();
     let storage_key = StorageService::media_storage_key(project_id, media_id, &file_name);
-    let media_type = normalize_media_type(&explicit_type, &mime_type);
+    let mime_type = normalize_mime_type(&mime_type, &file_name);
+    let media_type = normalize_media_type(&explicit_type, &mime_type, &file_name);
     let saved_path = state.storage.save_media_bytes(&storage_key, &bytes).await?;
 
     let probe = probe_media(&saved_path, &state.config.ffprobe_bin)
