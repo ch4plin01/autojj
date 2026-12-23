@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readUsers } from "@/lib/auth-db";
-import { parseBody, serverError } from "@/lib/api-middleware";
+import { legacyLocalDevDisabledResponse, parseBody, serverError } from "@/lib/api-middleware";
 
 const ForgotPasswordSchema = z.object({
   email: z.string().email("Invalid email address"),
 });
 
 async function handlePost(req: NextRequest) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const parseResult = await parseBody(req, ForgotPasswordSchema);
     if (!parseResult.success) return parseResult.error;

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Progress } from "@/components/ui/card";
 import { useEditorStore } from "@/store/editor-store";
+import { apiClient } from "@/lib/api-client";
 import { projectsApi } from "@/lib/api/projects";
 import { getLocalFile } from "@/lib/local-files";
 import { cn } from "@/lib/utils";
@@ -170,13 +171,20 @@ export function ExportModal({ projectId, isOpen, onClose, localAudio, localClips
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (!exportedUrl) return;
-    const a = document.createElement("a");
-    a.href = exportedUrl;
-    a.download = `autojj-export-${projectId}.mp4`;
-    a.click();
-    toast.success("Download started!");
+    try {
+      const response = await apiClient.get<Blob>(exportedUrl, { responseType: "blob" });
+      const objectUrl = URL.createObjectURL(response.data);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = `autojj-export-${projectId}.mp4`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 30_000);
+      toast.success("Download started!");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Download failed.");
+    }
   };
 
   const handleShare = (shareUrl: string, label: string) => {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readUsers, writeUsers, hashPassword, generateTokens } from "@/lib/auth-db";
-import { parseBody, serverError } from "@/lib/api-middleware";
+import { legacyLocalDevDisabledResponse, parseBody, serverError } from "@/lib/api-middleware";
 
 const RegisterSchema = z.object({
   name: z.string().min(1, "Name is required").max(100),
@@ -10,6 +10,8 @@ const RegisterSchema = z.object({
 });
 
 async function handlePost(req: NextRequest) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const parseResult = await parseBody(req, RegisterSchema);
     if (!parseResult.success) return parseResult.error;

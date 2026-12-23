@@ -56,6 +56,8 @@ pub fn build_router(state: AppState) -> Router {
         .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
+    let max_upload_bytes = state.config.max_upload_bytes;
+
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed))
         .allow_methods([
@@ -146,7 +148,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/render-jobs/{job_id}/download",
             get(routes::render::download_render),
         )
-        .layer(DefaultBodyLimit::max(250 * 1024 * 1024)) // 250 MB media uploads
+        .layer(DefaultBodyLimit::max(max_upload_bytes))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state)

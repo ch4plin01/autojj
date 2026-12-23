@@ -14,15 +14,23 @@ async fn main() {
         .init();
 
     let config = AppConfig::from_env();
+    if let Err(msg) = config.validate_security() {
+        tracing::error!(error = %msg, "refusing to start with insecure production configuration");
+        std::process::exit(1);
+    }
     if config.jwt_secret_is_default {
-        tracing::warn!("JWT_SECRET not set; using development fallback secret (do not use in production)");
+        tracing::warn!(
+            "JWT_SECRET not set; using development fallback secret (do not use in production)"
+        );
     }
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port)
         .parse()
         .expect("invalid HOST:PORT address");
 
-    let state = AppState::init(config).await.expect("failed to initialize AppState");
+    let state = AppState::init(config)
+        .await
+        .expect("failed to initialize AppState");
 
     tracing::info!(
         %addr,

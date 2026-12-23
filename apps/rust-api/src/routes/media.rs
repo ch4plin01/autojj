@@ -67,6 +67,13 @@ pub async fn request_upload_url(
         .await?
         .ok_or_else(|| AppError::NotFound("Project not found".to_string()))?;
 
+    if req.file_size <= 0 || req.file_size as usize > state.config.max_upload_bytes {
+        return Err(AppError::BadRequest(format!(
+            "File size must be between 1 and {} bytes",
+            state.config.max_upload_bytes
+        )));
+    }
+
     let media_id = Uuid::new_v4();
     let storage_key = StorageService::media_storage_key(project_id, media_id, &req.file_name);
     let media_type = normalize_media_type(&req.media_type, &req.mime_type);
@@ -134,13 +141,30 @@ pub async fn put_upload(
     if media.project_id != project_id {
         return Err(AppError::NotFound("Media file not found".to_string()));
     }
+    if body.len() > state.config.max_upload_bytes {
+        return Err(AppError::BadRequest(format!(
+            "Upload exceeds maximum allowed size of {} bytes",
+            state.config.max_upload_bytes
+        )));
+    }
 
-    let path = state.storage.save_media_bytes(&media.storage_key, &body).await?;
-    let probe = probe_media(&path, &state.config.ffprobe_bin).await.unwrap_or_default();
+    let path = state
+        .storage
+        .save_media_bytes(&media.storage_key, &body)
+        .await?;
+    let probe = probe_media(&path, &state.config.ffprobe_bin)
+        .await
+        .unwrap_or_default();
 
     let updated = state
         .store
-        .update_media_metadata(media_id, probe.duration_seconds, probe.width, probe.height, probe.fps)
+        .update_media_metadata(
+            media_id,
+            probe.duration_seconds,
+            probe.width,
+            probe.height,
+            probe.fps,
+        )
         .await?
         .unwrap_or(media);
 
@@ -193,6 +217,12 @@ pub async fn multipart_upload(
     let bytes = file_bytes
         .filter(|b| !b.is_empty())
         .ok_or_else(|| AppError::BadRequest("Missing or empty 'file' field".to_string()))?;
+    if bytes.len() > state.config.max_upload_bytes {
+        return Err(AppError::BadRequest(format!(
+            "Upload exceeds maximum allowed size of {} bytes",
+            state.config.max_upload_bytes
+        )));
+    }
 
     let media_id = Uuid::new_v4();
     let storage_key = StorageService::media_storage_key(project_id, media_id, &file_name);
@@ -241,6 +271,9 @@ pub async fn complete_upload(
         .get_media_file(media_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Media file not found".to_string()))?;
+    if media.project_id != project_id {
+        return Err(AppError::NotFound("Media file not found".to_string()));
+    }
 
     let path = state.storage.local_media_path(&media.storage_key)?;
     if path.exists() {
@@ -269,12 +302,18 @@ pub async fn complete_upload(
 }
 
 pub async fn get_media_file_bytes(
+    auth: AuthUser,
     State(state): State<AppState>,
     Path(media_id): Path<Uuid>,
 ) -> AppResult<Response> {
     let media = state
         .store
         .get_media_file(media_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Media file not found".to_string()))?;
+    state
+        .store
+        .get_project(media.project_id, auth.user_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Media file not found".to_string()))?;
     let path = state.storage.local_media_path(&media.storage_key)?;

@@ -107,6 +107,11 @@ pub async fn refresh(
     Json(req): Json<RefreshRequest>,
 ) -> AppResult<Json<ApiResponse<serde_json::Value>>> {
     let claims = verify_token(&req.refresh_token, &state.config.jwt_secret, "refresh")?;
+    state
+        .store
+        .find_user_by_id(claims.sub)
+        .await?
+        .ok_or_else(|| AppError::Unauthorized("Invalid or expired token".to_string()))?;
     let tokens = generate_tokens(claims.sub, &state.config.jwt_secret)?;
     Ok(Json(ApiResponse::ok(json!({
         "accessToken": tokens.access_token,

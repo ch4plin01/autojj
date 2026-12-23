@@ -21,6 +21,8 @@ pub struct Claims {
     pub typ: String,
     pub exp: usize,
     pub iat: usize,
+    #[serde(default)]
+    pub jti: Option<Uuid>,
 }
 
 pub fn hash_password(password: &str) -> AppResult<String> {
@@ -48,12 +50,14 @@ pub fn generate_tokens(user_id: Uuid, secret: &str) -> AppResult<AuthTokens> {
         typ: "access".to_string(),
         iat: now.timestamp() as usize,
         exp: (now + Duration::seconds(ACCESS_TOKEN_TTL_SECS)).timestamp() as usize,
+        jti: Some(Uuid::new_v4()),
     };
     let refresh_claims = Claims {
         sub: user_id,
         typ: "refresh".to_string(),
         iat: now.timestamp() as usize,
         exp: (now + Duration::seconds(REFRESH_TOKEN_TTL_SECS)).timestamp() as usize,
+        jti: Some(Uuid::new_v4()),
     };
 
     let key = EncodingKey::from_secret(secret.as_bytes());

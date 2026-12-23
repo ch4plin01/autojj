@@ -9,6 +9,7 @@ import { motion } from "framer-motion";
 import { Mail, Zap, ArrowLeft, CheckCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { apiClient } from "@/lib/api-client";
 
 const schema = z.object({
   email: z.string().email("Invalid email address"),
@@ -30,11 +31,7 @@ export default function ForgotPasswordPage() {
   const onSubmit = async (values: FormValues) => {
     setIsLoading(true);
     try {
-      await fetch("/api/auth/forgot-password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: values.email }),
-      });
+      await apiClient.post("/api/auth/forgot-password", { email: values.email }).catch(() => {});
       // Always show success to avoid user enumeration
       setSubmitted(true);
     } finally {

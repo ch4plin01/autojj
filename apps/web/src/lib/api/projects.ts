@@ -1,5 +1,4 @@
-import axios from "axios";
-import { del, get, patch, post } from "@/lib/api-client";
+import { apiClient, del, get, patch, post } from "@/lib/api-client";
 import type {
   BeatAnalysis,
   MediaFile,
@@ -11,12 +10,6 @@ import type {
 } from "@/types";
 
 const apiBaseUrl = () => process.env.NEXT_PUBLIC_API_URL ?? "";
-
-function authHeaders(): Record<string, string> {
-  if (typeof window === "undefined") return {};
-  const token = localStorage.getItem("autojj_access_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
 
 export const projectsApi = {
   health: () => get<Record<string, unknown>>("/api/health"),
@@ -34,14 +27,14 @@ export const projectsApi = {
   remove: (id: string) => del<{ deleted: boolean }>(`/api/projects/${id}`),
 
   listTemplates: async (): Promise<Template[]> => {
-    const res = await fetch(`${apiBaseUrl()}/api/templates`, {
-      headers: authHeaders(),
-    });
-    if (!res.ok) return [];
-    const payload = await res.json();
-    if (Array.isArray(payload)) return payload as Template[];
-    if (Array.isArray(payload?.data)) return payload.data as Template[];
-    return [];
+    try {
+      const { data } = await apiClient.get<{ data?: Template[] } | Template[]>("/api/templates");
+      if (Array.isArray(data)) return data;
+      if (Array.isArray(data?.data)) return data.data;
+      return [];
+    } catch {
+      return [];
+    }
   },
 
   uploadMedia: async (projectId: string, file: File, mediaType?: "video" | "audio" | "image") => {
@@ -49,13 +42,10 @@ export const projectsApi = {
     form.append("file", file, file.name);
     if (mediaType) form.append("mediaType", mediaType);
 
-    const { data } = await axios.post<{ success: boolean; data: MediaFile }>(
-      `${apiBaseUrl()}/api/projects/${projectId}/media/upload`,
+    const { data } = await apiClient.post<{ success: boolean; data: MediaFile }>(
+      `/api/projects/${projectId}/media/upload`,
       form,
-      {
-        headers: authHeaders(),
-        timeout: 120_000,
-      },
+      { timeout: 120_000 },
     );
     return data.data;
   },
@@ -64,13 +54,10 @@ export const projectsApi = {
     const form = new FormData();
     form.append("file", file, file.name);
 
-    const { data } = await axios.post<{ success: boolean; data: BeatAnalysis }>(
-      `${apiBaseUrl()}/api/projects/${projectId}/analyze-beat`,
+    const { data } = await apiClient.post<{ success: boolean; data: BeatAnalysis }>(
+      `/api/projects/${projectId}/analyze-beat`,
       form,
-      {
-        headers: authHeaders(),
-        timeout: 120_000,
-      },
+      { timeout: 120_000 },
     );
     return data.data;
   },

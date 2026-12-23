@@ -62,11 +62,26 @@ impl StorageService {
 
     /// Resolve a storage key safely inside `data_dir/media` without allowing traversal.
     pub fn local_media_path(&self, storage_key: &str) -> AppResult<PathBuf> {
-        if storage_key.contains("..") || storage_key.starts_with('/') || storage_key.starts_with('\\') {
+        if storage_key.is_empty()
+            || storage_key.contains('\0')
+            || storage_key.contains(':')
+            || storage_key.starts_with('/')
+            || storage_key.starts_with('\\')
+        {
             return Err(AppError::BadRequest("Invalid storage key".to_string()));
         }
         let cleaned = storage_key.replace('\\', "/");
-        Ok(self.data_dir.join("media").join(cleaned))
+        let mut safe_rel = PathBuf::new();
+        for comp in Path::new(&cleaned).components() {
+            match comp {
+                std::path::Component::Normal(seg) => safe_rel.push(seg),
+                _ => return Err(AppError::BadRequest("Invalid storage key".to_string())),
+            }
+        }
+        if safe_rel.as_os_str().is_empty() {
+            return Err(AppError::BadRequest("Invalid storage key".to_string()));
+        }
+        Ok(self.data_dir.join("media").join(safe_rel))
     }
 
     pub async fn save_media_bytes(&self, storage_key: &str, bytes: &[u8]) -> AppResult<PathBuf> {
@@ -96,13 +111,20 @@ impl StorageService {
             .unwrap_or(endpoint_without_scheme);
 
         let key = storage_key.trim_start_matches('/');
-        let canonical_uri = format!("/{}/{}", encode_uri_segment(&cfg.bucket), encode_uri_path(key));
+        let canonical_uri = format!(
+            "/{}/{}",
+            encode_uri_segment(&cfg.bucket),
+            encode_uri_path(key)
+        );
 
         let credential_scope = format!("{date_stamp}/{}/s3/aws4_request", cfg.region);
         let credential = format!("{}/{credential_scope}", cfg.access_key);
 
         let mut query_params = vec![
-            ("X-Amz-Algorithm".to_string(), "AWS4-HMAC-SHA256".to_string()),
+            (
+                "X-Amz-Algorithm".to_string(),
+                "AWS4-HMAC-SHA256".to_string(),
+            ),
             ("X-Amz-Credential".to_string(), credential),
             ("X-Amz-Date".to_string(), amz_date.clone()),
             ("X-Amz-Expires".to_string(), expires_secs.to_string()),
@@ -122,10 +144,12 @@ impl StorageService {
         );
 
         let cr_hash = hex::encode(Sha256::digest(canonical_request.as_bytes()));
-        let string_to_sign =
-            format!("AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{cr_hash}");
+        let string_to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{credential_scope}\n{cr_hash}");
 
-        let k_date = hmac_sha256(format!("AWS4{}", cfg.secret_key).as_bytes(), date_stamp.as_bytes());
+        let k_date = hmac_sha256(
+            format!("AWS4{}", cfg.secret_key).as_bytes(),
+            date_stamp.as_bytes(),
+        );
         let k_region = hmac_sha256(&k_date, cfg.region.as_bytes());
         let k_service = hmac_sha256(&k_region, b"s3");
         let k_signing = hmac_sha256(&k_service, b"aws4_request");

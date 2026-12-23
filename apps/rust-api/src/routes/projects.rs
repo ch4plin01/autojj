@@ -158,7 +158,9 @@ pub async fn analyze_beat(
                 .await
                 .map_err(|e| AppError::BadRequest(format!("Failed reading upload: {e}")))?;
             if bytes.is_empty() {
-                return Err(AppError::BadRequest("Uploaded audio file is empty".to_string()));
+                return Err(AppError::BadRequest(
+                    "Uploaded audio file is empty".to_string(),
+                ));
             }
             let tmp_dir = state.storage.data_dir().join("tmp");
             tokio::fs::create_dir_all(&tmp_dir).await?;

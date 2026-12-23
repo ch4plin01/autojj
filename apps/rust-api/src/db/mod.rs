@@ -154,7 +154,10 @@ impl Store {
                 Ok(())
             }
             Store::Local(lock) => {
-                lock.write().await.update_project_internal(id, patch).await?;
+                lock.write()
+                    .await
+                    .update_project_internal(id, patch)
+                    .await?;
                 Ok(())
             }
         }
@@ -281,12 +284,7 @@ impl Store {
     pub async fn complete_render_job(&self, id: Uuid, output_url: &str) -> AppResult<()> {
         match self {
             Store::Postgres(pool) => postgres::complete_render_job(pool, id, output_url).await,
-            Store::Local(lock) => {
-                lock.write()
-                    .await
-                    .complete_render_job(id, output_url)
-                    .await
-            }
+            Store::Local(lock) => lock.write().await.complete_render_job(id, output_url).await,
         }
     }
 

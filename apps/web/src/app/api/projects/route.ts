@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readProjects, writeProjects, newProject } from "@/lib/projects-db";
-import { getAuthUserId, unauthorized, parseBody, serverError } from "@/lib/api-middleware";
+import {
+  getAuthUserId,
+  legacyLocalDevDisabledResponse,
+  unauthorized,
+  parseBody,
+  serverError,
+} from "@/lib/api-middleware";
 
 const CreateProjectSchema = z.object({
   title: z.string().min(1).max(200).optional().default("Untitled Edit"),
@@ -9,6 +15,8 @@ const CreateProjectSchema = z.object({
 
 // GET /api/projects — list user's projects
 async function handleGet(req: NextRequest) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const userId = getAuthUserId(req);
     if (!userId) return unauthorized();
@@ -29,6 +37,8 @@ async function handleGet(req: NextRequest) {
 
 // POST /api/projects — create a new project
 async function handlePost(req: NextRequest) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const userId = getAuthUserId(req);
     if (!userId) return unauthorized();

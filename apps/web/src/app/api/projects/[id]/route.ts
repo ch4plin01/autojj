@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readProjects, writeProjects } from "@/lib/projects-db";
-import { getAuthUserId, unauthorized, notFound, parseBody, serverError } from "@/lib/api-middleware";
+import {
+  getAuthUserId,
+  legacyLocalDevDisabledResponse,
+  unauthorized,
+  notFound,
+  parseBody,
+  serverError,
+} from "@/lib/api-middleware";
 
 const PatchProjectSchema = z.object({
   title: z.string().min(1).max(200).optional(),
@@ -11,6 +18,8 @@ const PatchProjectSchema = z.object({
 
 // GET /api/projects/[id]
 async function handleGet(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const { id } = await ctx.params;
     const userId = getAuthUserId(req);
@@ -28,6 +37,8 @@ async function handleGet(req: NextRequest, ctx: { params: Promise<{ id: string }
 
 // PATCH /api/projects/[id]
 async function handlePatch(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const { id } = await ctx.params;
     const userId = getAuthUserId(req);
@@ -51,6 +62,8 @@ async function handlePatch(req: NextRequest, ctx: { params: Promise<{ id: string
 
 // DELETE /api/projects/[id]
 async function handleDelete(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const { id } = await ctx.params;
     const userId = getAuthUserId(req);

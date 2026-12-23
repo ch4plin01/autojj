@@ -96,7 +96,8 @@ fn decode_with_symphonia(path: &Path) -> AppResult<(Vec<f32>, u32)> {
         if frames == 0 {
             continue;
         }
-        let buf = sample_buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
+        let buf =
+            sample_buf.get_or_insert_with(|| SampleBuffer::new(decoded.capacity() as u64, spec));
         buf.copy_interleaved_ref(decoded);
         let interleaved = buf.samples();
         for chunk in interleaved.chunks(channels) {
@@ -220,7 +221,9 @@ pub fn analyze_pcm(samples: &[f32], sample_rate: u32) -> AppResult<BeatAnalysis>
     // Estimate BPM via autocorrelation over 60–180 BPM range with a gentle
     // perceptual prior centered at 120 BPM to avoid octave halving (e.g., 60 vs 120).
     let min_lag = ((60.0 / 180.0) / hop_seconds).round().max(1.0) as usize;
-    let max_lag = ((60.0 / 60.0) / hop_seconds).round().max(min_lag as f64 + 1.0) as usize;
+    let max_lag = ((60.0 / 60.0) / hop_seconds)
+        .round()
+        .max(min_lag as f64 + 1.0) as usize;
     let max_lag = max_lag.min(norm_onset.len().saturating_sub(1));
 
     let mut best_lag = min_lag;
@@ -363,7 +366,10 @@ fn normalize_01(values: &[f32]) -> Vec<f32> {
     if max_val <= 1e-9 {
         return vec![0.0; values.len()];
     }
-    values.iter().map(|&v| (v / max_val).clamp(0.0, 1.0)).collect()
+    values
+        .iter()
+        .map(|&v| (v / max_val).clamp(0.0, 1.0))
+        .collect()
 }
 
 fn classify_genre(bpm: f64, bass_drop_count: usize, duration: f64) -> &'static str {

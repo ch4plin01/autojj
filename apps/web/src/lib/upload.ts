@@ -92,9 +92,19 @@ async function uploadSinglePart(
   onProgress: (progress: number) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const isRelative = uploadUrl.startsWith("/");
+    const targetUrl = isRelative
+      ? `${process.env.NEXT_PUBLIC_API_URL ?? ""}${uploadUrl}`
+      : uploadUrl;
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", uploadUrl);
+    xhr.open("PUT", targetUrl);
     xhr.setRequestHeader("Content-Type", file.type);
+    if (isRelative && typeof window !== "undefined") {
+      const token = localStorage.getItem("autojj_access_token");
+      if (token) {
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      }
+    }
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable) {

@@ -5,8 +5,7 @@ use axum::{extract::State, Json};
 use serde_json::Value;
 use std::path::PathBuf;
 
-const EMBEDDED_TEMPLATES: &str =
-    include_str!("../../../api/src/AutoJJ.API/Data/templates.json");
+const EMBEDDED_TEMPLATES: &str = include_str!("../../../api/src/AutoJJ.API/Data/templates.json");
 
 pub async fn list_templates(
     State(state): State<AppState>,

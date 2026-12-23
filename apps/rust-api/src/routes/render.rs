@@ -32,7 +32,10 @@ pub async fn enqueue_render(
         ));
     }
 
-    let job = state.store.create_render_job(project_id, config.clone()).await?;
+    let job = state
+        .store
+        .create_render_job(project_id, config.clone())
+        .await?;
     state.orchestrator.spawn_render(job.id, project_id, config);
 
     Ok((StatusCode::ACCEPTED, Json(ApiResponse::ok(job))))
@@ -53,6 +56,7 @@ pub async fn list_render_jobs(
 }
 
 pub async fn get_render_job(
+    auth: AuthUser,
     State(state): State<AppState>,
     Path(job_id): Path<Uuid>,
 ) -> AppResult<Json<ApiResponse<RenderJob>>> {
@@ -61,16 +65,27 @@ pub async fn get_render_job(
         .get_render_job(job_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Render job not found".to_string()))?;
+    state
+        .store
+        .get_project(job.project_id, auth.user_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Render job not found".to_string()))?;
     Ok(Json(ApiResponse::ok(job)))
 }
 
 pub async fn download_render(
+    auth: AuthUser,
     State(state): State<AppState>,
     Path(job_id): Path<Uuid>,
 ) -> AppResult<Response> {
     let job = state
         .store
         .get_render_job(job_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Render job not found".to_string()))?;
+    state
+        .store
+        .get_project(job.project_id, auth.user_id)
         .await?
         .ok_or_else(|| AppError::NotFound("Render job not found".to_string()))?;
 
@@ -83,7 +98,9 @@ pub async fn download_render(
 
     let path = state.storage.render_output_path(job_id);
     if !path.exists() {
-        return Err(AppError::NotFound("Rendered video file not found".to_string()));
+        return Err(AppError::NotFound(
+            "Rendered video file not found".to_string(),
+        ));
     }
 
     let bytes = tokio::fs::read(&path).await?;

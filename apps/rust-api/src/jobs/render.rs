@@ -91,7 +91,11 @@ fn parse_frame_rate(raw: &str) -> Option<f64> {
 }
 
 pub async fn check_ffmpeg_version(ffmpeg_bin: &str) -> Option<String> {
-    let output = Command::new(ffmpeg_bin).arg("-version").output().await.ok()?;
+    let output = Command::new(ffmpeg_bin)
+        .arg("-version")
+        .output()
+        .await
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -292,22 +296,14 @@ impl RenderOrchestrator {
             let mut cmd = Command::new(&self.config.ffmpeg_bin);
             cmd.args(["-y", "-v", "error"]);
             if clip.media_type == "image" {
-                cmd.args(["-loop", "1", "-t", &dur_str, "-i"]).arg(&input_path);
+                cmd.args(["-loop", "1", "-t", &dur_str, "-i"])
+                    .arg(&input_path);
             } else {
                 cmd.args(["-ss", &seek_str, "-t", &dur_str, "-i"])
                     .arg(&input_path);
             }
             cmd.args([
-                "-vf",
-                &vf,
-                "-an",
-                "-c:v",
-                "libx264",
-                "-preset",
-                preset,
-                "-crf",
-                crf,
-                "-pix_fmt",
+                "-vf", &vf, "-an", "-c:v", "libx264", "-preset", preset, "-crf", crf, "-pix_fmt",
                 "yuv420p",
             ])
             .arg(&seg_path);
@@ -335,7 +331,10 @@ impl RenderOrchestrator {
         let concat_list_path = work_dir.join("concat.txt");
         let mut concat_content = String::new();
         for p in &segment_paths {
-            let escaped = p.to_string_lossy().replace('\\', "/").replace('\'', "'\\''");
+            let escaped = p
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('\'', "'\\''");
             concat_content.push_str(&format!("file '{escaped}'\n"));
         }
         tokio::fs::write(&concat_list_path, concat_content).await?;
@@ -356,7 +355,9 @@ impl RenderOrchestrator {
 
         if !concat_out.status.success() {
             let stderr = String::from_utf8_lossy(&concat_out.stderr);
-            return Err(AppError::Internal(format!("ffmpeg concat failed: {stderr}")));
+            return Err(AppError::Internal(format!(
+                "ffmpeg concat failed: {stderr}"
+            )));
         }
 
         self.store
@@ -370,7 +371,8 @@ impl RenderOrchestrator {
 
         // Mux audio if present, otherwise add silent stereo AAC or copy video with faststart
         let mut mux = Command::new(&self.config.ffmpeg_bin);
-        mux.args(["-y", "-v", "error", "-i"]).arg(&concat_video_path);
+        mux.args(["-y", "-v", "error", "-i"])
+            .arg(&concat_video_path);
 
         if let Some(audio) = audio_file {
             let audio_path = self.storage.local_media_path(&audio.storage_key)?;

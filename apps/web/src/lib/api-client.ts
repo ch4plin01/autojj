@@ -3,8 +3,8 @@ import type { ApiResponse, ApiError } from "@/types";
 
 function createApiClient(): AxiosInstance {
   const client = axios.create({
-    // In dev, use relative URLs so Next.js API routes handle auth.
-    // When the ASP.NET backend is running, set NEXT_PUBLIC_API_URL to point to it.
+    // In local dev without NEXT_PUBLIC_API_URL, use relative URLs.
+    // When the Rust API backend is running, set NEXT_PUBLIC_API_URL or RUST_API_URL.
     baseURL: process.env.NEXT_PUBLIC_API_URL ?? "",
     timeout: 30_000,
     headers: { "Content-Type": "application/json" },
@@ -16,6 +16,13 @@ function createApiClient(): AxiosInstance {
       const token = localStorage.getItem("autojj_access_token");
       if (token) {
         config.headers.Authorization = `Bearer ${token}`;
+      }
+    }
+    if (typeof FormData !== "undefined" && config.data instanceof FormData && config.headers) {
+      if (typeof (config.headers as { delete?: (key: string) => void }).delete === "function") {
+        (config.headers as { delete: (key: string) => void }).delete("Content-Type");
+      } else {
+        delete config.headers["Content-Type"];
       }
     }
     return config;
@@ -37,11 +44,17 @@ function createApiClient(): AxiosInstance {
           const refreshToken = localStorage.getItem("autojj_refresh_token");
           if (!refreshToken) throw new Error("No refresh token");
 
-          const { data } = await axios.post<ApiResponse<{ accessToken: string }>>(
+          // Use the configured API client so refresh reaches the same backend
+          // that issued the token (Rust API in the deployed stack, Next.js in
+          // local development when NEXT_PUBLIC_API_URL is unset).
+          const { data } = await client.post<ApiResponse<{ accessToken: string; refreshToken?: string }>>(
             `/api/auth/refresh`,
             { refreshToken },
           );
           localStorage.setItem("autojj_access_token", data.data.accessToken);
+          if (data.data.refreshToken) {
+            localStorage.setItem("autojj_refresh_token", data.data.refreshToken);
+          }
           if (original.headers) {
             original.headers.Authorization = `Bearer ${data.data.accessToken}`;
           }

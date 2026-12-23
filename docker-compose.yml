@@ -1,7 +1,5 @@
-version: "3.9"
-
 services:
-  # ─── Databases ──────────────────────────────────────────────────────────────
+  # Active core stack: PostgreSQL + Rust API + Next.js.
   postgres:
     image: postgres:16-alpine
     container_name: autojj_postgres
@@ -10,17 +8,83 @@ services:
       POSTGRES_USER: autojj
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: autojj
-    ports:
-      - "127.0.0.1:5432:5432"
+    expose:
+      - "5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U autojj"]
+      test: ["CMD-SHELL", "pg_isready -U autojj -d autojj"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
+      start_period: 10s
 
+  rust-api:
+    build:
+      context: .
+      dockerfile: apps/rust-api/Dockerfile
+    image: autojj-rust-api:core
+    container_name: autojj_rust_api
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      HOST: "0.0.0.0"
+      PORT: "5000"
+      DATABASE_URL: "postgres://autojj:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/autojj"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      DATA_DIR: /data
+      ALLOWED_ORIGINS: "http://${AUTOJJ_BIND_IP:-192.168.18.3}:3000,http://localhost:3000,http://127.0.0.1:3000"
+      MAX_CONCURRENT_RENDERS: "1"
+      FFMPEG_BIN: ffmpeg
+      FFPROBE_BIN: ffprobe
+    ports:
+      - "${AUTOJJ_BIND_IP:-192.168.18.3}:5001:5000"
+    volumes:
+      - autojj_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:5000/health >/dev/null && ffmpeg -version >/dev/null 2>&1 && ffprobe -version >/dev/null 2>&1"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: "http://${AUTOJJ_BIND_IP:-192.168.18.3}:5001"
+        RUST_API_URL: "http://rust-api:5000"
+    image: autojj-web:core
+    container_name: autojj_web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
+      PORT: "3000"
+      NODE_OPTIONS: --max-old-space-size=768
+      RUST_API_URL: "http://rust-api:5000"
+      NEXT_PUBLIC_API_URL: "http://${AUTOJJ_BIND_IP:-192.168.18.3}:5001"
+    ports:
+      - "${AUTOJJ_BIND_IP:-192.168.18.3}:3000:3000"
+    depends_on:
+      rust-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 20s
+      timeout: 8s
+      retries: 5
+      start_period: 30s
+
+  # Experimental legacy path. Not started by the default core deployment:
+  # its ASP.NET EF schema and Hangfire processor integration still need alignment.
   redis:
+    profiles: ["experimental-dotnet-worker"]
     image: redis:7-alpine
     container_name: autojj_redis
     restart: unless-stopped
@@ -35,8 +99,8 @@ services:
       timeout: 5s
       retries: 5
 
-  # ─── Storage (MinIO as local R2 emulator) ────────────────────────────────────
   minio:
+    profiles: ["experimental-dotnet-worker"]
     image: minio/minio:latest
     container_name: autojj_minio
     restart: unless-stopped
@@ -49,31 +113,27 @@ services:
       - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
 
-  # ─── ASP.NET Core API ────────────────────────────────────────────────────────
   api:
+    profiles: ["experimental-dotnet-worker"]
     build:
       context: ./apps/api
       dockerfile: Dockerfile
     container_name: autojj_api
     restart: unless-stopped
     environment:
-      - ASPNETCORE_ENVIRONMENT=Development
-      - ConnectionStrings__DefaultConnection=Host=postgres;Database=autojj;Username=autojj;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      - ConnectionStrings__Redis=redis:6379,password=${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-      - Storage__Endpoint=http://minio:9000
-      - Storage__AccessKey=${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
-      - Storage__SecretKey=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
-      - Storage__BucketName=autojj-media
-      - Jwt__Secret=${JWT_SECRET:?JWT_SECRET is required}
-      - Jwt__Issuer=autojj-api
-      - Jwt__Audience=autojj-web
-      - Worker__BaseUrl=http://worker:8000
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Host=postgres;Database=autojj;Username=autojj;Password=${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
+      ConnectionStrings__Redis: "redis:6379,password=${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
+      Storage__Endpoint: http://minio:9000
+      Storage__AccessKey: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
+      Storage__SecretKey: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      Storage__BucketName: autojj-media
+      Jwt__Secret: ${JWT_SECRET:?JWT_SECRET is required}
+      Jwt__Issuer: autojj-api
+      Jwt__Audience: autojj-web
+      Worker__BaseUrl: http://worker:8000
+      Worker__ApiKey: ${WORKER_API_KEY:?WORKER_API_KEY is required}
     ports:
       - "127.0.0.1:5000:8080"
     depends_on:
@@ -82,33 +142,44 @@ services:
       redis:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
 
-  # ─── Python AI Worker ────────────────────────────────────────────────────────
   worker:
+    profiles: ["experimental-dotnet-worker"]
     build:
       context: ./apps/worker
       dockerfile: Dockerfile
     container_name: autojj_worker
     restart: unless-stopped
     environment:
-      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
-      - API_BASE_URL=http://api:8080
-      - STORAGE_ENDPOINT=http://minio:9000
-      - STORAGE_ACCESS_KEY=${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
-      - STORAGE_SECRET_KEY=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
-      - STORAGE_BUCKET=autojj-media
-      - FFMPEG_THREADS=4
+      REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0"
+      API_BASE_URL: http://api:8080
+      STORAGE_ENDPOINT: http://minio:9000
+      STORAGE_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER is required}
+      STORAGE_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD is required}
+      STORAGE_BUCKET: autojj-media
+      WORKER_API_KEY: ${WORKER_API_KEY:?WORKER_API_KEY is required}
+      FFMPEG_THREADS: "1"
+      FFMPEG_PRESET: fast
+      MAX_CONCURRENT_RENDERS: "1"
     volumes:
       - render_temp:/tmp/renders
     depends_on:
       redis:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
+      api:
+        condition: service_started
 
 volumes:
   postgres_data:
+    name: autojj_postgres_data
+  autojj_data:
+    name: autojj_data
   redis_data:
+    name: autojj_redis_data
   minio_data:
+    name: autojj_minio_data
   render_temp:
+    name: autojj_render_temp

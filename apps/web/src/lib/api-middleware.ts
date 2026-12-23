@@ -4,7 +4,27 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { ZodSchema, ZodError } from "zod";
-import { verifyToken } from "@/lib/auth-db";
+import { verifyToken } from "./auth-db";
+
+/** Returns true only for isolated local development when no Rust API backend is configured. */
+export function isLegacyLocalDevApiEnabled(): boolean {
+  if (process.env.NODE_ENV === "production") return false;
+  if (process.env.RUST_API_URL?.trim()) return false;
+  if (process.env.NEXT_PUBLIC_API_URL?.trim()) return false;
+  return true;
+}
+
+/** Return a 503 response when legacy Next.js file-based API routes are disabled. */
+export function legacyLocalDevDisabledResponse(): NextResponse | null {
+  if (isLegacyLocalDevApiEnabled()) return null;
+  return NextResponse.json(
+    {
+      success: false,
+      message: "Legacy Next.js local-dev API is disabled when Rust API or production mode is active.",
+    },
+    { status: 503 },
+  );
+}
 
 /** Extract and verify the Bearer token; return userId or null. */
 export function getAuthUserId(req: NextRequest): string | null {

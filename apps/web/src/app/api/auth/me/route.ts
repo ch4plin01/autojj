@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { readUsers } from "@/lib/auth-db";
-import { getAuthUserId, unauthorized, notFound, serverError } from "@/lib/api-middleware";
+import {
+  getAuthUserId,
+  legacyLocalDevDisabledResponse,
+  unauthorized,
+  notFound,
+  serverError,
+} from "@/lib/api-middleware";
 
 // Boundary validation: no request body expected; validate auth header format
 const paramsSchema = z.object({
@@ -9,6 +15,8 @@ const paramsSchema = z.object({
 });
 
 async function handleGet(req: NextRequest) {
+  const disabled = legacyLocalDevDisabledResponse();
+  if (disabled) return disabled;
   try {
     const authHeader = req.headers.get("authorization") ?? "";
     const headerCheck = paramsSchema.safeParse({ authorization: authHeader });
